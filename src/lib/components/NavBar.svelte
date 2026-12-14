@@ -8,6 +8,7 @@
         {href:'/games/crossword', label:'Crossword'},
         {href:'/games/2048', label:'2048'},
         {href:'/games/battleship', label:'Battleship'},
+        {href:'/games/liarsDice', label:'LiarsDice'}
     ];
 </script>
 
@@ -70,6 +71,7 @@ nav {
     position: sticky;
     top: 0;
     background-color: var(--color-title);
+    z-index: 10;
 }
 .contentUl{
     display: flex;

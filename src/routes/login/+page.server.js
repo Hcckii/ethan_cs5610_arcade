@@ -27,6 +27,6 @@ export const actions = {
             expires: new Date(data.expiresAt),
         });
         console.log("login");
-        redirect(303, "/games/battleship");
+        redirect(303, "/");
     },
 };
