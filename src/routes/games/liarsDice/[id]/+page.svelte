@@ -14,9 +14,15 @@
 
     let room = $state(data.room);
     let reveal = $state(null);
+    // "connecting" | "connected" | "reconnecting" | "disconnected"
     let status = $state("connecting");
     let lastError = $state(null);
     let ws = null;
+
+    // auto-reconnect
+    let leaving = false;        // true once the user leaves this page
+    let retryTimer = null;
+    let attempts = 0;           // failed attempts in a row
 
     function sendMsg(type, payload = {}) {
         if (ws?.readyState === WebSocket.OPEN) {
@@ -28,6 +34,7 @@
         switch (msg.type) {
             case "authed":
                 status = "connected";
+                attempts = 0;   // connected again: next failure starts from 1 second
                 sendMsg("join", { roomID: room.id });
                 return;
             case "room":
@@ -43,15 +50,48 @@
         }
     }
 
-    async function connect() {
-        status = "connecting";
-        const res = await fetch("/api/ticket", { method: "POST" });
-        if (!res.ok) {
-            status = "disconnected";
-            lastError = "Could not connect to the game server";
+    // Try again later: 1s, 2s, 4s, 8s, then every 10s
+    function scheduleReconnect() {
+        if (leaving) {
             return;
         }
+        const delay = Math.min(1000 * 2 ** attempts, 10000);
+        attempts += 1;
+        status = "reconnecting";
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(connect, delay);
+    }
+
+    async function connect() {
+        status = "connecting";
+
+        let res;
+        try {
+            res = await fetch("/api/ticket", { method: "POST" });
+        } catch {
+            // our own SvelteKit server is unreachable (e.g. the network is down)
+            scheduleReconnect();
+            return;
+        }
+
+        if (res.status === 401) {
+            // session expired: retrying will not help
+            status = "disconnected";
+            lastError = "Your session has expired. Please log in again.";
+            return;
+        }
+        if (!res.ok) {
+            // e.g. 503: the game server is asleep or restarting
+            scheduleReconnect();
+            return;
+        }
+
         const { ticket, wsUrl } = await res.json();
+
+        // the user may have left the page while we were waiting
+        if (leaving) {
+            return;
+        }
 
         ws = new WebSocket(wsUrl);
         ws.onopen = () => {
@@ -60,19 +100,26 @@
         ws.onmessage = (event) => {
             handleMessage(JSON.parse(event.data));
         };
-        ws.onclose = () => {
+        ws.onclose = (event) => {
             status = "disconnected";
+            if (event.code === 4002) {
+                // another tab took over this seat: do not fight it
+                lastError = "This game is open in another tab.";
+                return;
+            }
+            scheduleReconnect();
         };
     }
 
     $effect(() => {
         connect();
         return () => {
+            leaving = true;
+            clearTimeout(retryTimer);
             ws?.close();
             clearSequence();
         };
     });
-
     // ================= values derived from the room =================
 
     const me = $derived(data.user.id);
@@ -97,7 +144,8 @@
         {
             connecting: "Connecting...",
             connected: "Online",
-            disconnected: "Disconnected - refresh to rejoin",
+            reconnecting: "Connection lost - reconnecting...",
+            disconnected: "Disconnected",
         }[status]
     );
 
@@ -251,9 +299,9 @@
 <header class="panel room-header">
     <div class="room-title">
         <h1>ROOM {room.id}</h1>
-        <p class="conn conn-{status}">
-            <span class="dot" aria-hidden="true"></span>{statusLabel}
-        </p>
+        {#if status !== "connected"}
+        <p role="status">{statusLabel}</p>
+        {/if}
     </div>
     {#if room.status === "waiting"}
         <div class="share">
@@ -294,7 +342,8 @@
                 <p>Waiting for {nameOf(room.hostId)} to start...</p>
             {/if}
         {:else if room.status === "playing" || phase}
-            <p class="table-label">ROUND {game.round} &middot; {totalDice} DICE ON THE TABLE</p>
+            <p class="table-label">ROUND {game.round}</p>  
+            <p class="table-label">{totalDice} DICE ON THE TABLE</p>
             {#if game.previousBid}
                 <BidBadge face={game.previousBid.face} amount={game.previousBid.amount} size={64} />
                 <p>bid by {nameOf(game.lastBidderId)}</p>
@@ -511,7 +560,7 @@
     .conn {
         margin: 0;
     }
-
+    
     /* status dots: the text next to them always says the same thing */
     .dot {
         display: inline-block;
@@ -523,7 +572,10 @@
         vertical-align: middle;
     }
 
-    .conn-connected .dot,
+    .conn-connecting .dot,
+    .conn-reconnecting .dot {
+        background: var(--ld-yellow);
+    }
     .presence.online .dot {
         background: #00a800;
     }
@@ -723,6 +775,7 @@
 
     .table p {
         margin: 0;
+        font-size:15px;
     }
 
     .table-label {

@@ -1,6 +1,6 @@
 <script>
 	import { enhance } from '$app/forms';
-
+    import { page } from "$app/state";
 	let { form } = $props();
 	let submitting = $state(false);
 </script>
@@ -32,7 +32,12 @@
 				required
 				minlength="6"
 			/>
+            <p>or</p>
+            <a href="/auth/github" data-sveltekit-reload>Log in with GitHub</a>
 
+            {#if page.url.searchParams.get("error") === "github"}
+                <p role="alert">GitHub login failed. Please try again.</p>
+            {/if}
 			{#if form?.error}
 				<p role="alert" class="error">{form.error}</p>
 			{/if}
