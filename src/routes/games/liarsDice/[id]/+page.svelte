@@ -228,12 +228,16 @@
             if (!prev) {
                 bidAmount = 1;
                 bidFace = 2;
-            } else if (prev.face < 6) {
-                bidAmount = prev.amount;
-                bidFace = prev.face + 1;
-            } else {
+            // } else if (prev.face < 6) {
+            //     bidAmount = prev.amount;
+            //     bidFace = prev.face + 1;
+            // } else {
+            //     bidAmount = prev.amount + 1;
+            //     bidFace = 2;
+            // }
+            }else{
                 bidAmount = prev.amount + 1;
-                bidFace = 2;
+                bidFace = prev.face;
             }
         });
     });
